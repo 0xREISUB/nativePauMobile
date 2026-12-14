@@ -18,3 +18,7 @@ Resmi bir uygulama değildir; üniversiteyle bağlantısı yoktur.
 ```
 
 APK: `app/build/outputs/apk/release/app-release.apk`. En az Android 12 gerekir.
+
+## Lisans
+
+MIT. Ayrıntılar için [LICENSE](LICENSE).
