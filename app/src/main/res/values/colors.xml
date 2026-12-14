@@ -1,5 +1,5 @@
 <resources>
-    <color name="splash_bg">#F6F8FC</color>
-    <color name="brand">#1A5075</color>
-    <color name="brand_light">#2FA9F0</color>
+    <color name="splash_bg">#F2F5F5</color>
+    <color name="brand">#0B6E78</color>
+    <color name="brand_light">#27A9B5</color>
 </resources>

@@ -1,8 +1,6 @@
 package com.kampus.pau.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,17 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -31,49 +21,45 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kampus.pau.data.CourseGrade
 import com.kampus.pau.data.ExamGrade
 import com.kampus.pau.data.GradeSummary
 import com.kampus.pau.ui.AppViewModel
 import com.kampus.pau.ui.HomeData
-import com.kampus.pau.ui.theme.Brand
-import com.kampus.pau.ui.theme.BrandLight
+import com.kampus.pau.ui.theme.numeral
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-
-/** Sitenin eşikleriyle aynı: 85+ yeşil, 60+ mavi, 50+ turuncu, altı kırmızı. */
-fun gradeColor(g: Double?): Color = when {
-    g == null -> Color(0xFF7A8794)
-    g >= 85 -> Color(0xFF1E9E5A)
-    g >= 60 -> Color(0xFF2B7FD0)
-    g >= 50 -> Color(0xFFE07A1F)
-    else -> Color(0xFFD64545)
-}
-
-private fun letterColor(l: String): Color = when (l.uppercase(TR).take(2)) {
-    "AA", "BA" -> Color(0xFF1E9E5A)
-    "BB", "CB" -> Color(0xFF2B7FD0)
-    "CC", "DC" -> Color(0xFFE07A1F)
-    "DD", "FD", "FF", "DZ", "YZ" -> Color(0xFFD64545)
-    else -> Color(0xFF7A8794)
-}
 
 fun ExamGrade.isNew(days: Long = 7) = announced?.isAfter(LocalDateTime.now().minusDays(days)) == true
 
 fun fmtGrade(g: Double?, raw: String): String = when {
     g == null -> raw.ifBlank { "–" }
     g % 1.0 == 0.0 -> g.toInt().toString()
-    else -> "%.1f".format(g)
+    else -> "%.1f".format(TR, g)
 }
+
+/** Harf notunun tonu, sayısal notla aynı eşiklerde. */
+@Composable
+private fun letterTone(l: String): Color = when (l.uppercase(TR).take(2)) {
+    "AA", "BA" -> MaterialTheme.colorScheme.primary
+    "BB", "CB" -> MaterialTheme.colorScheme.secondary
+    "CC", "DC" -> MaterialTheme.colorScheme.tertiary
+    "DD", "FD", "FF", "DZ", "YZ" -> MaterialTheme.colorScheme.error
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun ganoValue(raw: String?): Double? = raw?.replace(',', '.')?.toDoubleOrNull()
+private fun fmt2(v: Double) = "%.2f".format(TR, v)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,28 +69,22 @@ fun GradesScreen(vm: AppViewModel, data: HomeData) {
     LaunchedEffect(Unit) { if (g == null && !data.gradesLoading) vm.refreshGrades() }
 
     PullToRefreshBox(isRefreshing = data.gradesLoading, onRefresh = { vm.refreshGrades() }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        LazyColumn(contentPadding = PaddingValues(start = PAGE_PAD, end = PAGE_PAD, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
+            item { ScreenHeader("Notlar") }
+            item { Summary(g?.summary, g?.exams.orEmpty().count { it.isNew() }) }
             item {
-                Column(Modifier.padding(top = 18.dp, bottom = 10.dp)) {
-                    Text("Notlar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                }
-            }
-            item { SummaryCard(g?.summary, g?.exams.orEmpty()) }
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp)) {
-                    listOf("Sınavlar", "Dersler", "Dönemler").forEachIndexed { i, label ->
-                        SegmentedButton(
-                            selected = seg == i, onClick = { seg = i },
-                            shape = SegmentedButtonDefaults.itemShape(i, 3),
-                        ) { Text(label) }
-                    }
-                }
+                TextTabs(listOf("Sınavlar", "Dersler", "Dönemler"), seg, { seg = it }, Modifier.padding(top = 26.dp, bottom = 6.dp))
             }
             g?.errors?.takeIf { it.isNotEmpty() }?.let { errs ->
-                item { Text(errs.joinToString("\n"), color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+                item {
+                    Text(
+                        "Bazı bilgiler alınamadı: " + errs.joinToString("; "), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
             when {
-                g == null -> item { EmptyNote(if (data.gradesLoading) "Notlar yükleniyor…" else "Notlar alınamadı. Aşağı çekip yenile.") }
+                g == null -> item { EmptyNote(if (data.gradesLoading) "Notlar yükleniyor." else "Notlar alınamadı. Yenilemek için ekranı aşağı çek.") }
                 seg == 0 -> examsSection(g.exams)
                 seg == 1 -> coursesSection(g.courses)
                 else -> semestersSection(g.summary)
@@ -114,83 +94,66 @@ fun GradesScreen(vm: AppViewModel, data: HomeData) {
 }
 
 @Composable
-private fun SummaryCard(s: GradeSummary?, exams: List<ExamGrade>) {
-    val newCount = exams.count { it.isNew() }
-    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(BrandLight, Brand)))
-                .padding(vertical = 18.dp, horizontal = 8.dp),
-        ) {
-            Stat("GANO", s?.gano?.let { formatGano(it) } ?: "–", Modifier.weight(1f))
-            Stat("Kazanılan AKTS", s?.earnedAkts?.ifBlank { null } ?: "–", Modifier.weight(1f))
-            Stat("Yeni not", if (newCount > 0) "$newCount" else "–", Modifier.weight(1f))
+private fun Summary(s: GradeSummary?, newCount: Int) {
+    val gano = ganoValue(s?.gano)
+    ListGroup {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    FieldLabel("Genel ortalama")
+                    Text(gano?.let(::fmt2) ?: "–", style = numeral(60, FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
+                }
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 6.dp)) {
+                    Text(s?.earnedAkts?.ifBlank { null } ?: "–", style = numeral(28), color = MaterialTheme.colorScheme.onSurface)
+                    FieldLabel("AKTS kazanıldı")
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            GanoScale(gano)
+            if (newCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    Dot(MaterialTheme.colorScheme.secondary, 7.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (newCount == 1) "Son bir haftada 1 not açıklandı" else "Son bir haftada $newCount not açıklandı",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
-    }
-}
-
-private fun formatGano(raw: String): String =
-    raw.replace(',', '.').toDoubleOrNull()?.let { "%.2f".format(it) } ?: raw
-
-@Composable
-private fun Stat(label: String, value: String, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-    }
-}
-
-@Composable
-fun GradePill(text: String, color: Color, big: Boolean = false) {
-    Box(
-        Modifier
-            .widthIn(min = if (big) 56.dp else 46.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = if (big) 8.dp else 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = color, fontWeight = FontWeight.Bold, fontSize = if (big) 18.sp else 15.sp, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun NewBadge() {
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.tertiary).padding(horizontal = 6.dp, vertical = 1.dp)) {
-        Text("YENİ", color = MaterialTheme.colorScheme.onTertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 private val dayFmt = DateTimeFormatter.ofPattern("d MMM", TR)
 
-private fun androidx.compose.foundation.lazy.LazyListScope.examsSection(exams: List<ExamGrade>) {
-    if (exams.isEmpty()) { item { EmptyNote("Şimdilik girilmiş sınav notu yok.") }; return }
-    // Dersleri en son not açıklanma tarihine göre sırala.
+private fun LazyListScope.examsSection(exams: List<ExamGrade>) {
+    if (exams.isEmpty()) { item { EmptyNote("Henüz girilmiş sınav notu yok.") }; return }
+    // Dersler en son açıklanan nota göre sıralı: yeni not gelen ders en üstte.
     val groups = exams.groupBy { it.course }.entries
         .sortedByDescending { e -> e.value.maxOfOrNull { it.announced ?: it.examDate ?: LocalDateTime.MIN } }
     groups.forEach { (course, list) ->
         item(key = "c-$course") {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Column(Modifier.padding(vertical = 6.dp)) {
-                    Text(
-                        capitalizeTr(course), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+            Column {
+                SectionTitle(capitalizeTr(course))
+                ListGroup {
                     list.forEachIndexed { i, e ->
-                        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (i > 0) Hairline(18.dp)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(capitalizeTr(e.exam), fontWeight = FontWeight.Medium)
-                                    if (e.isNew()) { Spacer(Modifier.width(6.dp)); NewBadge() }
+                                    Text(capitalizeTr(e.exam), style = MaterialTheme.typography.bodyLarge)
+                                    if (e.isNew()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Dot(MaterialTheme.colorScheme.secondary, 7.dp)
+                                        Text(" yeni", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                                    }
                                 }
-                                val sub = listOfNotNull(
-                                    e.announced?.let { "Açıklandı ${it.format(dayFmt)}" },
-                                    e.examDate?.let { "Sınav ${it.format(dayFmt)}" },
-                                ).joinToString(" · ")
-                                if (sub.isNotEmpty()) Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                val sub = e.announced?.let { "${it.format(dayFmt)} tarihinde açıklandı" }
+                                    ?: e.examDate?.let { "Sınav ${it.format(dayFmt)}" }
+                                sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
-                            GradePill(fmtGrade(e.grade, e.gradeText), gradeColor(e.grade))
+                            Spacer(Modifier.width(12.dp))
+                            GradeFigure(e.grade, e.gradeText)
                         }
                     }
                 }
@@ -199,33 +162,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.examsSection(exams: L
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.coursesSection(courses: List<CourseGrade>) {
+private fun LazyListScope.coursesSection(courses: List<CourseGrade>) {
     if (courses.isEmpty()) { item { EmptyNote("Ders notu bilgisi yok.") }; return }
     courses.groupBy { it.term }.forEach { (term, list) ->
         item(key = "t-$term") {
-            Text(term, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
-        }
-        items(list, key = { "t-$term-${it.code}-${it.name}" }) { c ->
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            listOf(c.code, c.akts.takeIf { it.isNotBlank() }?.let { "$it AKTS" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
-                            color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(capitalizeTr(c.name), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (c.instructor.isNotBlank()) Text(capitalizeTr(c.instructor), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        when {
-                            c.letter.isNotBlank() -> GradePill(c.letter, letterColor(c.letter), big = true)
-                            c.grade != null -> GradePill(fmtGrade(c.grade, ""), gradeColor(c.grade), big = true)
-                            else -> Text("–", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (c.letter.isNotBlank() && c.grade != null) {
-                            Text(fmtGrade(c.grade, ""), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
-                        }
+            Column {
+                val akts = list.sumOf { it.akts.replace(',', '.').toDoubleOrNull() ?: 0.0 }
+                SectionTitle(term.replace(" - ", "–"), trailing = {
+                    if (akts > 0) Text(
+                        "${fmtGrade(akts, "")} AKTS", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                })
+                ListGroup {
+                    list.forEachIndexed { i, c ->
+                        if (i > 0) Hairline(18.dp)
+                        CourseRow(c)
                     }
                 }
             }
@@ -233,26 +185,81 @@ private fun androidx.compose.foundation.lazy.LazyListScope.coursesSection(course
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.semestersSection(s: GradeSummary?) {
+@Composable
+private fun CourseRow(c: CourseGrade) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(capitalizeTr(c.name), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(c.code.ifBlank { null }, c.akts.ifBlank { null }?.let { "$it AKTS" }, c.instructor.ifBlank { null }?.let(::capitalizeTr))
+                    .joinToString(", "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            when {
+                c.letter.isNotBlank() -> {
+                    Text(c.letter, style = numeral(26, FontWeight.Bold), color = letterTone(c.letter))
+                    c.grade?.let { Text(fmtGrade(it, ""), style = numeral(14, FontWeight.Medium), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                c.grade != null -> GradeFigure(c.grade, "")
+                else -> Text("Notu yok", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Dönem ortalamaları: 0–4 ölçeğinde yatay çubuklar; GANO çizgisiyle kıyas. */
+private fun LazyListScope.semestersSection(s: GradeSummary?) {
     if (s == null || s.semesters.isEmpty()) { item { EmptyNote("Dönem ortalaması bilgisi yok.") }; return }
     item {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Column(Modifier.padding(vertical = 6.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text("Dönem", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text("Ortalama", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
-                    Text("AKTS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.width(56.dp), textAlign = TextAlign.End)
-                }
-                s.semesters.forEach { r ->
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${r.no}. dönem", fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text(r.grade?.let { "%.2f".format(it) } ?: "–", fontWeight = FontWeight.Bold, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
-                        Text(r.akts.ifBlank { "–" }, modifier = Modifier.width(56.dp), textAlign = TextAlign.End)
+        val gano = ganoValue(s.gano)
+        Column {
+            SectionTitle("Dönem ortalamaları", trailing = {
+                gano?.let { Text("GANO ${fmt2(it)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            })
+            ListGroup {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    s.semesters.forEach { r ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${r.no}. dönem", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(72.dp))
+                            SemesterBar(r.grade, gano, Modifier.weight(1f))
+                            Text(
+                                r.grade?.let(::fmt2) ?: "–", style = numeral(19), textAlign = TextAlign.End,
+                                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(52.dp),
+                            )
+                            Text(
+                                r.akts.ifBlank { "–" }, style = numeral(15, FontWeight.Medium), textAlign = TextAlign.End,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(34.dp),
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
             }
+            Text(
+                "Sağdaki küçük sayı dönemde alınan AKTS. Dikey çizgi genel ortalaman.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SemesterBar(v: Double?, gano: Double?, modifier: Modifier) {
+    val track = MaterialTheme.colorScheme.surfaceContainerHigh
+    val fill = MaterialTheme.colorScheme.secondary
+    val mark = MaterialTheme.colorScheme.primary
+    Canvas(modifier.height(14.dp).padding(horizontal = 6.dp)) {
+        val h = 8.dp.toPx(); val top = (size.height - h) / 2
+        drawRoundRect(track, androidx.compose.ui.geometry.Offset(0f, top), Size(size.width, h), CornerRadius(h / 2))
+        val f = ((v ?: 0.0) / 4.0).toFloat().coerceIn(0f, 1f)
+        if (f > 0) drawRoundRect(fill, androidx.compose.ui.geometry.Offset(0f, top), Size(size.width * f, h), CornerRadius(h / 2))
+        gano?.let {
+            val x = size.width * (it / 4.0).toFloat()
+            drawLine(mark, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), 2.dp.toPx())
         }
     }
 }

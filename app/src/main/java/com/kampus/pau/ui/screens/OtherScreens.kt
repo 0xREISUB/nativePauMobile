@@ -2,15 +2,6 @@ package com.kampus.pau.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.background
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,8 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -33,8 +23,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,35 +37,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kampus.pau.data.Announcement
+import com.kampus.pau.data.ExamSlot
 import com.kampus.pau.data.TR_DAYS
 import com.kampus.pau.notify.PauNotificationListener
 import com.kampus.pau.security.CredentialVault
 import com.kampus.pau.ui.AppViewModel
 import com.kampus.pau.ui.HomeData
+import com.kampus.pau.ui.Tab
+import com.kampus.pau.ui.theme.numeral
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
-@Composable
-private fun ScreenTitle(text: String, sub: String? = null) {
-    Column(Modifier.padding(top = 18.dp, bottom = 8.dp)) {
-        Text(text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        sub?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
-    }
-}
-
-// ---------------- Program ----------------
+// ---------------------------------------------------------------- Program
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,46 +75,64 @@ fun ScheduleScreen(vm: AppViewModel, data: HomeData) {
     val upcoming = data.exams.filter { (it.end ?: it.start)?.isAfter(nowDt) != false }
     val dated = upcoming.count { it.start != null }
     val past = data.exams.filter { (it.end ?: it.start)?.isAfter(nowDt) == false }.reversed()
+    val monday = LocalDate.now().with(DayOfWeek.MONDAY)
+    val hours = data.courses.size
 
     PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = { vm.refreshAll() }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-            item { ScreenTitle("Program", if (seg == 0) "${data.courses.size} ders saati / hafta" else if (dated > 0) "$dated yaklaşan sınav" else "Yaklaşan sınavların tarihi henüz ilan edilmedi") }
+        LazyColumn(contentPadding = PaddingValues(start = PAGE_PAD, end = PAGE_PAD, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
             item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                    listOf("Haftalık", "Sınavlar").forEachIndexed { i, label ->
-                        SegmentedButton(selected = seg == i, onClick = { vm.setScheduleSeg(i) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
-                            Text(if (i == 1 && upcoming.isNotEmpty()) "$label · ${upcoming.size}" else label)
-                        }
-                    }
-                }
+                ScreenHeader(
+                    "Program",
+                    when {
+                        seg == 0 -> if (hours > 0) "Haftada $hours ders saati" else null
+                        dated > 0 -> "Tarihi belli $dated sınav"
+                        else -> "Sınav tarihleri henüz ilan edilmedi"
+                    },
+                )
+            }
+            item {
+                TextTabs(
+                    listOf("Haftalık", if (upcoming.isNotEmpty()) "Sınavlar (${upcoming.size})" else "Sınavlar"),
+                    seg, vm::setScheduleSeg, Modifier.padding(bottom = 14.dp),
+                )
             }
             if (seg == 0) {
                 item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        days.forEach { d ->
-                            val count = data.courses.count { it.day.equals(d, true) }
-                            FilterChip(
-                                selected = d == day, onClick = { day = d },
-                                label = { Text(if (count > 0) "${shortDay(d)} · $count" else shortDay(d)) },
-                            )
-                        }
-                    }
+                    DayStrip(
+                        cells = days.map { d ->
+                            val date = monday.plusDays(TR_DAYS.indexOf(d).toLong())
+                            DayCell(shortDay(d), date.dayOfMonth.toString(), data.courses.count { it.day.equals(d, true) }, muted = date.isBefore(LocalDate.now()))
+                        },
+                        selected = days.indexOf(day).coerceAtLeast(0),
+                        onSelect = { day = days[it] },
+                        modifier = Modifier.padding(bottom = 18.dp),
+                    )
                 }
                 when {
                     data.coursesError != null && data.courses.isEmpty() -> item { EmptyNote("Program alınamadı: ${data.coursesError}") }
-                    list.isEmpty() -> item { EmptyNote(if (data.coursesLoading) "Yükleniyor…" else "$day günü ders yok.") }
-                    else -> items(list, key = { it.code + it.start }) { c -> TimelineRow(c, now, isToday = day == today) }
+                    list.isEmpty() -> item { EmptyNote(if (data.coursesLoading) "Program yükleniyor." else "$day günü dersin yok.") }
+                    else -> itemsIndexed(list, key = { _, c -> c.code + c.start }) { i, c ->
+                        TimelineRow(c, now, isToday = day == today, isFirst = i == 0, isLast = i == list.lastIndex)
+                    }
                 }
             } else {
                 when {
                     data.examsError != null && data.exams.isEmpty() -> item { EmptyNote("Sınav programı alınamadı: ${data.examsError}") }
                     data.exams.isEmpty() -> item { EmptyNote("İlan edilmiş sınav yok.") }
                     else -> {
-                        if (upcoming.isEmpty()) item { EmptyNote("Yaklaşan sınav yok.") }
-                        items(upcoming, key = { "u-" + it.course + it.exam + it.start }) { ExamSlotRow(it, past = false) }
+                        item {
+                            if (upcoming.isEmpty()) EmptyNote("Yaklaşan sınavın yok.")
+                            else ListGroup {
+                                upcoming.forEachIndexed { i, e -> if (i > 0) Hairline(84.dp); ExamSlotRow(e, past = false) }
+                            }
+                        }
                         if (past.isNotEmpty()) {
                             item { SectionTitle("Geçmiş sınavlar") }
-                            items(past, key = { "p-" + it.course + it.exam + it.start }) { ExamSlotRow(it, past = true) }
+                            item {
+                                ListGroup {
+                                    past.forEachIndexed { i, e -> if (i > 0) Hairline(84.dp); ExamSlotRow(e, past = true) }
+                                }
+                            }
                         }
                     }
                 }
@@ -140,136 +141,119 @@ fun ScheduleScreen(vm: AppViewModel, data: HomeData) {
     }
 }
 
+/** Takvim yaprağı gibi tarih sütunu; renk, sınava kalan süreye göre koyulaşır. */
 @Composable
-fun ExamSlotRow(e: com.kampus.pau.data.ExamSlot, past: Boolean) {
+fun ExamSlotRow(e: ExamSlot, past: Boolean) {
     val start = e.start
-    val days = start?.let { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), it.toLocalDate()) }
+    val days = start?.let { ChronoUnit.DAYS.between(LocalDate.now(), it.toLocalDate()) }
     val accent = when {
-        past -> MaterialTheme.colorScheme.onSurfaceVariant
+        past || start == null -> MaterialTheme.colorScheme.onSurfaceVariant
         days != null && days <= 2 -> MaterialTheme.colorScheme.error
         days != null && days <= 7 -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).alpha(if (past) 0.55f else 1f),
+    Row(
+        Modifier.fillMaxWidth().alpha(if (past) 0.55f else 1f).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                Modifier.width(56.dp).clip(MaterialTheme.shapes.small).background(accent.copy(alpha = 0.12f)).padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(start?.dayOfMonth?.toString() ?: "—", color = accent, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                Text(start?.format(DateTimeFormatter.ofPattern("MMM", TR))?.uppercase(TR) ?: "", color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text(start?.let { TR_SHORT_DAYS[it.dayOfWeek.value - 1] } ?: "", color = accent, fontSize = 11.sp)
+        Column(Modifier.width(50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(start?.dayOfMonth?.toString() ?: "–", style = numeral(30), color = accent)
+            Text(
+                start?.let { "${it.format(DateTimeFormatter.ofPattern("MMM", TR))} ${TR_SHORT_DAYS[it.dayOfWeek.value - 1]}" } ?: "tarih yok",
+                style = MaterialTheme.typography.labelMedium, color = accent,
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(capitalizeTr(e.course.ifBlank { e.exam }), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (e.exam.isNotBlank() && e.course.isNotBlank()) {
+                Text(capitalizeTr(e.exam), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(capitalizeTr(e.course.ifBlank { e.exam }), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (e.exam.isNotBlank() && e.course.isNotBlank()) Text(capitalizeTr(e.exam), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                val time = start?.let { s ->
-                    val hm = DateTimeFormatter.ofPattern("HH:mm")
-                    if (s.hour == 0 && s.minute == 0) null else s.format(hm) + (e.end?.let { " – " + it.format(hm) } ?: "")
+            val hm = DateTimeFormatter.ofPattern("HH:mm")
+            val time = start?.takeUnless { it.hour == 0 && it.minute == 0 }?.let { s -> s.format(hm) + (e.end?.let { " – " + it.format(hm) } ?: "") }
+            when {
+                start == null -> Text("Tarih henüz ilan edilmedi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    time?.let { Text(it, style = numeral(15, FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface) }
+                    if (e.location.isNotBlank()) {
+                        if (time != null) Spacer(Modifier.width(10.dp))
+                        Text(e.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                val line = if (start == null) "Tarih henüz ilan edilmedi"
-                else listOfNotNull(time, e.location.ifBlank { null }).joinToString(" · ")
-                if (line.isNotEmpty()) Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (!past && days != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when (days) { 0L -> "Bugün"; 1L -> "Yarın"; else -> "$days gün" },
-                    color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                )
-            }
+        }
+        if (!past && days != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(
+                when (days) { 0L -> "Bugün"; 1L -> "Yarın"; else -> "$days gün" },
+                style = MaterialTheme.typography.labelLarge, color = accent,
+            )
         }
     }
 }
 
-// ---------------- Yemek ----------------
+// ---------------------------------------------------------------- Yemek
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FoodScreen(vm: AppViewModel, data: HomeData) {
     val today = LocalDate.now()
     val monday = today.with(DayOfWeek.MONDAY)
-    val dates = data.food.map { it.date }.distinct().filter { it >= monday }.sorted()
+    val dates = data.food.map { it.date }.distinct().filter { it >= monday }.sorted().take(7)
     var sel by remember(dates) { mutableStateOf(dates.firstOrNull { it >= today } ?: dates.lastOrNull()) }
     val preferred by vm.preferredHall.collectAsStateWithLifecycle()
     val ofDay = data.food.filter { it.date == sel }
     val halls = ofDay.map { it.hall }.distinct().sortedBy { if (it == "Yemekhane") "" else it }
     val hall = if (preferred in halls) preferred else halls.firstOrNull()
     val items = ofDay.filter { it.hall == hall }.sortedBy { it.order }
-    val fmt = DateTimeFormatter.ofPattern("d MMM", TR)
 
     PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = { vm.refreshAll() }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-            item { ScreenTitle("Yemek listesi", "Öğle menüsü") }
+        LazyColumn(contentPadding = PaddingValues(start = PAGE_PAD, end = PAGE_PAD, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    dates.forEach { d ->
-                        FilterChip(
-                            selected = d == sel, onClick = { sel = d },
-                            label = { Text(if (d == today) "Bugün" else "${TR_SHORT_DAYS[d.dayOfWeek.value - 1]} ${d.format(fmt)}") },
-                        )
-                    }
-                }
+                ScreenHeader(
+                    "Yemek",
+                    sel?.let { if (it == today) "Bugünün öğle menüsü" else it.format(DateTimeFormatter.ofPattern("d MMMM EEEE", TR)) + " öğle menüsü" },
+                )
+            }
+            if (dates.isEmpty()) {
+                item { EmptyNote(if (data.refreshing) "Menü yükleniyor." else "Bu hafta için menü yayımlanmamış.") }
+                return@LazyColumn
             }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    halls.forEach { h -> FilterChip(selected = h == hall, onClick = { vm.setHall(h) }, label = { Text(h) }) }
-                }
+                DayStrip(
+                    cells = dates.map { DayCell(TR_SHORT_DAYS[it.dayOfWeek.value - 1], it.dayOfMonth.toString(), muted = it.isBefore(today)) },
+                    selected = dates.indexOf(sel).coerceAtLeast(0),
+                    onSelect = { sel = dates[it] },
+                )
             }
-            item {
-                if (dates.isEmpty()) EmptyNote("Menü yüklenmedi.") else LunchCard(items)
-            }
+            if (halls.size > 1) item { PillChoices(halls, hall, vm::setHall, Modifier.padding(top = 16.dp)) }
+            item { Spacer(Modifier.height(16.dp)); MenuList(items) }
         }
     }
 }
 
-// ---------------- Duyurular ----------------
+// ---------------------------------------------------------------- Duyurular
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsScreen(vm: AppViewModel, data: HomeData) {
     PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = { vm.refreshAll() }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item { ScreenTitle("Duyurular") }
-            if (data.news.isEmpty()) item { EmptyNote("Duyuru yok.") }
-            items(data.news, key = { it.id }) { a -> NewsRow(a) { vm.openWeb("/haberler/annoncement/${a.id}") } }
-        }
-    }
-}
-
-@Composable
-fun NewsRow(a: Announcement, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a.source, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                a.date?.let { Text(relative(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+        LazyColumn(contentPadding = PaddingValues(start = PAGE_PAD, end = PAGE_PAD, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
+            item { ScreenHeader("Duyurular") }
+            item {
+                if (data.news.isEmpty()) EmptyNote("Şu an duyuru yok.")
+                else ListGroup {
+                    data.news.forEachIndexed { i, a ->
+                        if (i > 0) Hairline(18.dp)
+                        NewsRow(a) { vm.openWeb("/haberler/annoncement/${a.id}") }
+                    }
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(a.title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
         }
     }
 }
 
-private fun relative(t: LocalDateTime): String {
-    val d = Duration.between(t, LocalDateTime.now())
-    return when {
-        d.toMinutes() < 60 -> "${d.toMinutes().coerceAtLeast(1)} dk önce"
-        d.toHours() < 24 -> "${d.toHours()} sa önce"
-        d.toDays() < 7 -> "${d.toDays()} gün önce"
-        else -> t.format(DateTimeFormatter.ofPattern("d MMM", TR))
-    }
-}
-
-// ---------------- Daha ----------------
+// ---------------------------------------------------------------- Daha
 
 @Composable
 fun MoreScreen(vm: AppViewModel, data: HomeData) {
@@ -280,64 +264,62 @@ fun MoreScreen(vm: AppViewModel, data: HomeData) {
     var confirmLogout by remember { mutableStateOf(false) }
     val name = data.profile?.name?.ifBlank { null } ?: vm.repo.displayName
     val user = vm.repo.selectedUser
+    val inset = 56.dp
 
-    LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(start = PAGE_PAD, end = PAGE_PAD, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
         item {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) {
-                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(name, data.profile?.photo, 60.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(capitalizeTr(name), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(capitalizeTr(data.profile?.branch?.ifBlank { null } ?: user?.branchName.orEmpty()), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        if (user != null) Text(roleName(user.subTypeId, user.typeId), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        if (vm.repo.email.isNotBlank()) Text(vm.repo.email, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
+            Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(name, data.profile?.photo, 64.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(capitalizeTr(name), style = MaterialTheme.typography.titleLarge)
+                    val branch = data.profile?.branch?.ifBlank { null } ?: user?.branchName.orEmpty()
+                    if (branch.isNotBlank()) Text(capitalizeTr(branch), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (user != null) Text(roleName(user.subTypeId, user.typeId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
 
         item { SectionTitle("Pusula") }
         item {
-            Group {
-                SettingRow(KIcons.School, "Web sürümünü aç", "Notlar, sınavlar ve diğer her şey") { vm.openWeb("/app") }
-                HorizontalDivider()
-                SettingRow(KIcons.Campaign, "Duyurular", null) { vm.openTab(com.kampus.pau.ui.Tab.News) }
-                HorizontalDivider()
+            ListGroup {
+                SettingRow(KIcons.Terrace, "Web sürümünü aç", "Burada olmayan her şey için") { vm.openWeb("/app") }
+                Hairline(inset)
+                SettingRow(KIcons.Campaign, "Duyurular", null) { vm.openTab(Tab.News) }
+                Hairline(inset)
                 SettingRow(Icons.Filled.Refresh, "Verileri yenile", null) { vm.refreshAll() }
                 if (vm.repo.users.size > 1) {
-                    HorizontalDivider()
-                    SettingRow(Icons.Filled.Face, "Profil değiştir", user?.branchName) { vm.switchUser() }
+                    Hairline(inset)
+                    SettingRow(Icons.Filled.Face, "Profil değiştir", user?.branchName?.let(::capitalizeTr)) { vm.switchUser() }
                 }
             }
         }
 
         item { SectionTitle("Güvenlik ve bildirim") }
         item {
-            Group {
+            ListGroup {
                 SettingRow(
                     Icons.Filled.Notifications, "Bildirimden onay",
-                    if (listenerOn) "Açık · resmi uygulamanın bildirimleri yakalanıyor" else "Kapalı · erişim vermek için dokun",
+                    if (listenerOn) "Açık: onay bildirimleri yakalanıyor" else "Kapalı: erişim vermek için dokun",
                 ) { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                HorizontalDivider()
-                if (bioSaved) {
-                    SettingRow(KIcons.Fingerprint, "Parmak izi kaydını sil", "Bir sonraki açılışta şifre sorulur") {
+                Hairline(inset)
+                when {
+                    bioSaved -> SettingRow(KIcons.Fingerprint, "Parmak izi kaydını sil", "Sonraki açılışta şifre sorulur") {
                         vm.forgetFingerprint(); bioSaved = false
                     }
-                } else if (CredentialVault.canUseBiometric(ctx) && vm.hasPasswordInMemory) {
-                    SettingRow(KIcons.Fingerprint, "Parmak iziyle açmayı etkinleştir", null) { vm.saveFingerprintLater() }
-                } else {
-                    SettingRow(KIcons.Fingerprint, "Parmak izi kayıtlı değil", "Çıkış yapıp şifreyle girince kaydedebilirsin") {}
+                    CredentialVault.canUseBiometric(ctx) && vm.hasPasswordInMemory ->
+                        SettingRow(KIcons.Fingerprint, "Parmak iziyle açmayı etkinleştir", null) { vm.saveFingerprintLater() }
+                    else -> SettingRow(KIcons.Fingerprint, "Parmak izi kayıtlı değil", "Çıkış yapıp şifreyle girince kaydedebilirsin", chevron = false) {}
                 }
-                HorizontalDivider()
-                SettingRow(Icons.Filled.Info, "Cihaz kimliği", vm.repo.deviceId.take(8) + "…") {}
+                Hairline(inset)
+                SettingRow(Icons.Filled.Info, "Cihaz kimliği", vm.repo.deviceId.take(8), chevron = false) {}
             }
         }
 
-        item { SectionTitle("Hesap") }
+        item { Spacer(Modifier.height(24.dp)) }
         item {
-            Group {
-                SettingRow(Icons.AutoMirrored.Filled.ExitToApp, "Çıkış yap", null, danger = true) { confirmLogout = true }
+            ListGroup {
+                SettingRow(Icons.AutoMirrored.Filled.ExitToApp, "Çıkış yap", null, danger = true, chevron = false) { confirmLogout = true }
             }
         }
     }
@@ -354,29 +336,28 @@ fun MoreScreen(vm: AppViewModel, data: HomeData) {
 }
 
 @Composable
-private fun Group(content: @Composable () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-        Column { content() }
-    }
-}
-
-@Composable
-private fun SettingRow(icon: ImageVector, title: String, sub: String?, danger: Boolean = false, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SettingRow(
+    icon: ImageVector, title: String, sub: String?,
+    danger: Boolean = false, chevron: Boolean = true, onClick: () -> Unit,
+) {
+    Surface(onClick = onClick, color = Color.Transparent) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
             Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                sub?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            if (!danger) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
         }
     }
 }
 
 @Composable
 fun EmptyNote(text: String) {
-    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp))
+    Text(
+        text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+    )
 }
