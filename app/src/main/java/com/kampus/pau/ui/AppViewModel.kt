@@ -7,6 +7,12 @@ import com.kampus.pau.data.Announcement
 import com.kampus.pau.data.ApiException
 import com.kampus.pau.data.Approval
 import com.kampus.pau.data.Course
+import com.kampus.pau.data.EdsClient
+import com.kampus.pau.data.EdsCourse
+import com.kampus.pau.data.EdsData
+import com.kampus.pau.data.EdsExpired
+import com.kampus.pau.data.EdsItem
+import com.kampus.pau.data.EdsSection
 import com.kampus.pau.data.ExamSlot
 import com.kampus.pau.data.Food
 import com.kampus.pau.data.Grades
@@ -35,7 +41,20 @@ sealed interface Gate {
     data object Ready : Gate
 }
 
-enum class Tab { Today, Schedule, Grades, Food, News, More }
+enum class Tab { Today, Schedule, Eds, Grades, Food, News, More }
+
+enum class EdsStatus { NotConnected, Idle, Loading, Connecting, Expired, NeedsUser, Error }
+
+data class EdsUi(
+    val data: EdsData? = null,
+    val status: EdsStatus = EdsStatus.NotConnected,
+    val error: String? = null,
+)
+
+data class EdsCourseUi(val course: EdsCourse, val sections: List<EdsSection>? = null, val loading: Boolean = true, val error: String? = null)
+
+/** Pusula üzerinden EDS'ye giriş yapan WebView: arka planda ya da ekranda. */
+enum class EdsConn { Silent, Visible }
 
 data class HomeData(
     val profile: Profile? = null,
@@ -52,6 +71,7 @@ data class HomeData(
     val approvalBusy: Boolean = false,
     val toast: String? = null,
     val refreshing: Boolean = false,
+    val eds: EdsUi = EdsUi(),
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -61,7 +81,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _gate = MutableStateFlow<Gate>(Gate.Loading)
     val gate: StateFlow<Gate> = _gate.asStateFlow()
 
-    private val _data = MutableStateFlow(HomeData(profile = repo.profile))
+    val eds = EdsClient.get(app)
+
+    private val _data = MutableStateFlow(
+        HomeData(
+            profile = repo.profile,
+            eds = EdsUi(eds.cached(), if (eds.connected) EdsStatus.Idle else EdsStatus.NotConnected),
+        ),
+    )
     val data: StateFlow<HomeData> = _data.asStateFlow()
 
     private val _tab = MutableStateFlow(Tab.Today)
@@ -235,6 +262,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val a = async { runCatching { withAuth { repo.pendingApproval() } } }
         val g = async { runCatching { repo.grades() } }
         val x = async { runCatching { repo.examProgram() } }
+        if (eds.connected) refreshEds(reconnect = false)
         val cr = c.await()
         val xr = x.await()
         _data.update {
@@ -282,6 +310,130 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeToast() = _data.update { it.copy(toast = null) }
 
+    // ---------- EDS ----------
+
+    private val _edsConn = MutableStateFlow<EdsConn?>(null)
+    val edsConn: StateFlow<EdsConn?> = _edsConn.asStateFlow()
+
+    private val _edsCourse = MutableStateFlow<EdsCourseUi?>(null)
+    val edsCourse: StateFlow<EdsCourseUi?> = _edsCourse.asStateFlow()
+
+    private fun setEds(f: (EdsUi) -> EdsUi) = _data.update { it.copy(eds = f(it.eds)) }
+
+    /** Pusula formunu doldurmak için; yalnızca parmak iziyle açılmış oturumda vardır. */
+    fun pusulaCredentials(): Pair<String, String>? {
+        val p = password ?: return null
+        val u = vault.username ?: repo.username ?: return null
+        return u to p
+    }
+
+    /**
+     * EDS verisini tazeler. Oturum düşmüşse ve [reconnect] ise Pusula girişi arka planda
+     * yeniden yapılır (Pusula Mobil Onay isteyebilir, bu yüzden yalnızca kullanıcı EDS'ye
+     * baktığında).
+     */
+    fun refreshEds(reconnect: Boolean = true) {
+        if (!eds.connected) { setEds { it.copy(status = EdsStatus.NotConnected) }; return }
+        if (_data.value.eds.status == EdsStatus.Loading || _edsConn.value != null) return
+        setEds { it.copy(status = EdsStatus.Loading, error = null) }
+        viewModelScope.launch {
+            try {
+                val d = eds.load()
+                setEds { it.copy(data = d, status = EdsStatus.Idle, error = null) }
+            } catch (_: EdsExpired) {
+                if (reconnect && pusulaCredentials() != null) {
+                    setEds { it.copy(status = EdsStatus.Connecting) }
+                    _edsConn.value = EdsConn.Silent
+                } else setEds { it.copy(status = EdsStatus.Expired) }
+            } catch (e: Exception) {
+                setEds { it.copy(status = EdsStatus.Error, error = e.message) }
+            }
+        }
+    }
+
+    fun connectEds(visible: Boolean = true) {
+        setEds { it.copy(status = EdsStatus.Connecting, error = null) }
+        _edsConn.value = if (visible || pusulaCredentials() == null) EdsConn.Visible else EdsConn.Silent
+    }
+
+    fun onEdsConnected(site: Int) {
+        _edsConn.value = null
+        if (!eds.onConnected(site)) {
+            setEds { it.copy(status = EdsStatus.Error, error = "EDS oturum çerezi alınamadı.") }
+            return
+        }
+        setEds { it.copy(status = EdsStatus.Idle) }
+        refreshEds(reconnect = false)
+    }
+
+    fun onEdsSilentTimeout() {
+        if (_edsConn.value == EdsConn.Silent) {
+            _edsConn.value = null
+            setEds { it.copy(status = EdsStatus.NeedsUser) }
+        }
+    }
+
+    fun onEdsConnectAborted() {
+        if (_data.value.eds.status == EdsStatus.Connecting && _edsConn.value == null) {
+            setEds { it.copy(status = if (eds.site > 0) EdsStatus.Expired else EdsStatus.NotConnected) }
+        }
+    }
+
+    fun closeEdsConnect() {
+        _edsConn.value = null
+        setEds { it.copy(status = if (eds.connected) EdsStatus.Expired else EdsStatus.NotConnected) }
+    }
+
+    fun disconnectEds() {
+        eds.disconnect()
+        _data.update { it.copy(eds = EdsUi(), toast = "EDS bağlantısı kaldırıldı") }
+    }
+
+    fun openEdsCourse(c: EdsCourse) {
+        _edsCourse.value = EdsCourseUi(c)
+        viewModelScope.launch {
+            val r = runCatching { eds.courseContents(c.id) }
+            _edsCourse.update { cur ->
+                if (cur?.course?.id != c.id) cur
+                else cur.copy(
+                    sections = r.getOrNull(), loading = false,
+                    error = when (val e = r.exceptionOrNull()) {
+                        null -> null
+                        is EdsExpired -> "EDS oturumu sona erdi. EDS sekmesinden yeniden bağlan."
+                        else -> e.message ?: "Ders içeriği alınamadı"
+                    },
+                )
+            }
+            if (r.exceptionOrNull() is EdsExpired) setEds { it.copy(status = EdsStatus.Expired) }
+        }
+    }
+
+    fun closeEdsCourse() { _edsCourse.value = null }
+
+    fun openEdsUrl(url: String) {
+        eds.restoreWebCookie()
+        _webUrl.value = url
+    }
+
+    /** Dosyaları doğrudan indir; sayfa olan etkinlikleri (ödev, forum…) uygulama içi tarayıcıda aç. */
+    fun openEdsItem(item: EdsItem) {
+        val url = item.url ?: return
+        if (item.type != "resource") { openEdsUrl(url); return }
+        viewModelScope.launch {
+            val r = runCatching { eds.resolveFile(url) }
+            val file = r.getOrNull()
+            if (file == null) {
+                if (r.exceptionOrNull() is EdsExpired) {
+                    setEds { it.copy(status = EdsStatus.Expired) }
+                    _data.update { it.copy(toast = "EDS oturumu sona erdi, yeniden bağlan") }
+                } else openEdsUrl(url)
+                return@launch
+            }
+            val name = com.kampus.pau.notify.Downloads.enqueue(getApplication(), file.first, file.second ?: item.name, eds.cookieHeader)
+            _data.update { it.copy(toast = "$name indiriliyor") }
+        }
+    }
+
     fun openTab(t: Tab) { _tab.value = t }
 
     /** Program sekmesindeki bölüm: 0 haftalık, 1 sınavlar */
@@ -290,6 +442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setScheduleSeg(i: Int) { _scheduleSeg.value = i }
     fun openExams() { _scheduleSeg.value = 1; _tab.value = Tab.Schedule }
     fun openWeb(path: String = "/app") { _webUrl.value = "https://mobil.pau.edu.tr$path" }
+    fun openTabEds() { _tab.value = Tab.Eds; if (_data.value.eds.status == EdsStatus.Expired) refreshEds() }
     fun closeWeb() { _webUrl.value = null }
 
     fun onNotificationOpened() {
@@ -301,6 +454,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun logout(forgetFingerprint: Boolean) = viewModelScope.launch {
         repo.logout()
         if (forgetFingerprint) vault.clear()
+        eds.disconnect()
         password = null
         _data.value = HomeData()
         _tab.value = Tab.Today

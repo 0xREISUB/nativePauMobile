@@ -295,6 +295,17 @@ fun MoreScreen(vm: AppViewModel, data: HomeData) {
             }
         }
 
+        if (vm.eds.site > 0) {
+            item { SectionTitle("EDS") }
+            item {
+                ListGroup {
+                    SettingRow(KIcons.Book, "EDS'yi web'de aç", "eds.pau.edu.tr/${vm.eds.site}") { vm.openEdsUrl("${vm.eds.base}/my/") }
+                    Hairline(inset)
+                    SettingRow(Icons.AutoMirrored.Filled.ExitToApp, "EDS bağlantısını kaldır", "Kaydedilen oturum ve veriler silinir", chevron = false) { vm.disconnectEds() }
+                }
+            }
+        }
+
         item { SectionTitle("Güvenlik ve bildirim") }
         item {
             ListGroup {

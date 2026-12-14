@@ -101,7 +101,7 @@ fun TodayScreen(vm: AppViewModel, data: HomeData) {
 
     PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = { vm.refreshAll() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(start = PAGE_PAD, end = PAGE_PAD, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
-            item { Greeting(name, data.profile?.photo) }
+            item { Greeting(name, data.profile?.photo) { vm.openTab(Tab.More) } }
 
             item {
                 AnimatedVisibility(data.approval != null) {
@@ -128,6 +128,14 @@ fun TodayScreen(vm: AppViewModel, data: HomeData) {
                     })
                 }
                 item { ListGroup { fresh.take(3).forEachIndexed { i, e -> if (i > 0) Hairline(18.dp); FreshGradeRow(e) } } }
+            }
+
+            val dueSoon = data.eds.data?.events.orEmpty().filter {
+                !it.due.isBefore(nowDt.minusHours(12)) && it.due.isBefore(nowDt.plusDays(10))
+            }
+            if (dueSoon.isNotEmpty()) {
+                item { SectionTitle("Yaklaşan ödevler", trailing = { TextButton(onClick = vm::openTabEds) { Text("EDS") } }) }
+                item { ListGroup { dueSoon.take(4).forEachIndexed { i, e -> if (i > 0) Hairline(84.dp); EdsEventRow(e) { vm.openEdsUrl(e.url) } } } }
             }
 
             if (nextExam != null) {
@@ -178,7 +186,7 @@ private fun todaysLunch(food: List<Food>, hall: String): List<Food> {
 }
 
 @Composable
-private fun Greeting(name: String, photo: String?) {
+private fun Greeting(name: String, photo: String?, onProfile: () -> Unit) {
     val first = capitalizeTr(name.split(" ").firstOrNull().orEmpty())
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -188,7 +196,7 @@ private fun Greeting(name: String, photo: String?) {
             )
             Text(if (first.isNotBlank()) "Merhaba, $first" else "Merhaba", style = MaterialTheme.typography.headlineMedium)
         }
-        Avatar(name, photo, 44.dp)
+        Surface(onClick = onProfile, shape = CircleShape, color = Color.Transparent) { Avatar(name, photo, 44.dp) }
     }
 }
 

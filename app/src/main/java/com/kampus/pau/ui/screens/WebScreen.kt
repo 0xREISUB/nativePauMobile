@@ -46,7 +46,7 @@ import org.json.JSONObject
 fun WebScreen(vm: AppViewModel, url: String, onClose: () -> Unit) {
     var web by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
-    var title by remember { mutableStateOf("Pusula") }
+    var title by remember { mutableStateOf(if (url.contains("eds.pau.edu.tr")) "EDS" else "Pusula") }
 
     BackHandler {
         val w = web
@@ -80,10 +80,16 @@ fun WebScreen(vm: AppViewModel, url: String, onClose: () -> Unit) {
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                     val u = request.url
-                                    if (u.host == "mobil.pau.edu.tr") return false
+                                    if (u.host in IN_APP_HOSTS) return false
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                     return true
                                 }
+                            }
+                            setDownloadListener { dl, _, disposition, mime, _ ->
+                                val name = android.webkit.URLUtil.guessFileName(dl, disposition, mime)
+                                val cookie = android.webkit.CookieManager.getInstance().getCookie(dl)
+                                com.kampus.pau.notify.Downloads.enqueue(ctx, dl, name, cookie, mime)
+                                android.widget.Toast.makeText(ctx, "$name indiriliyor", android.widget.Toast.LENGTH_SHORT).show()
                             }
                             loadUrl(url)
                             web = this
@@ -95,6 +101,8 @@ fun WebScreen(vm: AppViewModel, url: String, onClose: () -> Unit) {
         }
     }
 }
+
+private val IN_APP_HOSTS = setOf("mobil.pau.edu.tr", "eds.pau.edu.tr", "pusula.pau.edu.tr")
 
 private fun sessionScript(vm: AppViewModel): String {
     val r = vm.repo

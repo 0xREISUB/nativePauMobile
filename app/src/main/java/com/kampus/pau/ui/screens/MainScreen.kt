@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -29,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.kampus.pau.ui.AppViewModel
 import com.kampus.pau.ui.Tab
+import com.kampus.pau.ui.EdsConn
 import kotlinx.coroutines.delay
 
 private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
@@ -36,9 +35,9 @@ private data class NavItem(val tab: Tab, val label: String, val icon: ImageVecto
 private val NAV = listOf(
     NavItem(Tab.Today, "Bugün", KIcons.Today),
     NavItem(Tab.Schedule, "Program", KIcons.Today2),
+    NavItem(Tab.Eds, "EDS", KIcons.Book),
     NavItem(Tab.Grades, "Notlar", KIcons.School),
     NavItem(Tab.Food, "Yemek", KIcons.Restaurant),
-    NavItem(Tab.More, "Daha", Icons.Filled.Person),
 )
 
 @Composable
@@ -64,13 +63,27 @@ fun MainScreen(vm: AppViewModel) {
         data.toast?.let { snack.showSnackbar(it); vm.consumeToast() }
     }
 
+    val edsConn by vm.edsConn.collectAsStateWithLifecycle()
+    val edsCourse by vm.edsCourse.collectAsStateWithLifecycle()
+
     webUrl?.let { url ->
         WebScreen(vm, url, onClose = vm::closeWeb)
+        return
+    }
+    if (edsConn == EdsConn.Visible) {
+        EdsConnectScreen(vm)
+        return
+    }
+    edsCourse?.let {
+        EdsCourseScreen(vm, it)
         return
     }
 
     BackHandler(enabled = tab != Tab.Today) { vm.openTab(Tab.Today) }
 
+    Box(Modifier.fillMaxSize()) {
+    // Sessiz EDS girişi: ekranın arkasında çalışır, Scaffold'un opak zemini onu örter.
+    if (edsConn == EdsConn.Silent) EdsConnectView(vm, silent = true, modifier = Modifier.fillMaxSize())
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         containerColor = MaterialTheme.colorScheme.background,
@@ -80,8 +93,8 @@ fun MainScreen(vm: AppViewModel) {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 NAV.forEach { item ->
                     NavigationBarItem(
-                        selected = tab == item.tab || (tab == Tab.News && item.tab == Tab.Today),
-                        onClick = { vm.openTab(item.tab) },
+                        selected = tab == item.tab || ((tab == Tab.News || tab == Tab.More) && item.tab == Tab.Today),
+                        onClick = { if (item.tab == Tab.Eds) vm.openTabEds() else vm.openTab(item.tab) },
                         icon = { Icon(item.icon, contentDescription = item.label) },
                         label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
                         colors = NavigationBarItemDefaults.colors(
@@ -105,8 +118,10 @@ fun MainScreen(vm: AppViewModel) {
                     Tab.Grades -> GradesScreen(vm, data)
                     Tab.Food -> FoodScreen(vm, data)
                     Tab.News -> NewsScreen(vm, data)
+                    Tab.Eds -> EdsScreen(vm, data)
                     Tab.More -> MoreScreen(vm, data)
             }
         }
+    }
     }
 }
