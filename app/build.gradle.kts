@@ -14,7 +14,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         // Geliştirme aşamasında API yanıtlarını (authKey gizlenmiş) logcat'e yazar.
-        buildConfigField("boolean", "LOG_API", "true")
+        buildConfigField("boolean", "LOG_API", "false")
     }
 
     buildTypes {
