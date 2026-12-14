@@ -301,6 +301,18 @@ fun MoreScreen(vm: AppViewModel, data: HomeData) {
                 ListGroup {
                     SettingRow(KIcons.Book, "EDS'yi web'de aç", "eds.pau.edu.tr/${vm.eds.site}") { vm.openEdsUrl("${vm.eds.base}/my/") }
                     Hairline(inset)
+                    var auto by remember { mutableStateOf(vm.eds.autoApprove) }
+                    SettingRow(
+                        KIcons.Fingerprint, "EDS girişlerini otomatik onayla",
+                        when {
+                            !auto -> "Kapalı: her EDS girişinde Mobil Onay sorulur"
+                            vm.eds.approvalHash == null -> "Açık: ilk EDS girişini elle onaylayınca devreye girer"
+                            else -> "Açık: yalnızca bu telefondaki Kampüs girişleri"
+                        },
+                        chevron = false,
+                        trailing = { androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; vm.eds.autoApprove = it }) },
+                    ) { auto = !auto; vm.eds.autoApprove = auto }
+                    Hairline(inset)
                     SettingRow(Icons.AutoMirrored.Filled.ExitToApp, "EDS bağlantısını kaldır", "Kaydedilen oturum ve veriler silinir", chevron = false) { vm.disconnectEds() }
                 }
             }
@@ -349,7 +361,8 @@ fun MoreScreen(vm: AppViewModel, data: HomeData) {
 @Composable
 private fun SettingRow(
     icon: ImageVector, title: String, sub: String?,
-    danger: Boolean = false, chevron: Boolean = true, onClick: () -> Unit,
+    danger: Boolean = false, chevron: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
     Surface(onClick = onClick, color = Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -360,6 +373,7 @@ private fun SettingRow(
                 Text(title, style = MaterialTheme.typography.bodyLarge, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            trailing?.invoke()
             if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
         }
     }

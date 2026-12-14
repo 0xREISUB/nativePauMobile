@@ -45,6 +45,14 @@ class PauNotificationListener : NotificationListenerService() {
         repeat(3) { attempt ->
             val approval = runCatching { repo.pendingApproval() }.getOrNull()
             if (approval != null) {
+                val eds = com.kampus.pau.data.EdsClient.get(this)
+                if (eds.shouldAutoApprove(approval)) {
+                    // Kampüs'ün kendi EDS girişi: sormadan onayla, resmi bildirimi kaldır.
+                    if (runCatching { repo.confirmApproval(approval.id, true) }.isSuccess) {
+                        runCatching { cancelNotification(officialKey) }
+                        return
+                    }
+                }
                 if (ApprovalNotifier.showPending(this, approval)) {
                     runCatching { cancelNotification(officialKey) }
                 }

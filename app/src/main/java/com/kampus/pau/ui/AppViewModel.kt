@@ -262,7 +262,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val a = async { runCatching { withAuth { repo.pendingApproval() } } }
         val g = async { runCatching { repo.grades() } }
         val x = async { runCatching { repo.examProgram() } }
-        if (eds.connected) refreshEds(reconnect = false)
+        // Onay sorulmadan yapılabiliyorsa düşmüş EDS oturumunu da arka planda yenile.
+        if (eds.connected) refreshEds(reconnect = eds.canReconnectQuietly)
         val cr = c.await()
         val xr = x.await()
         _data.update {
@@ -287,13 +288,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _data.update { it.copy(grades = g ?: it.grades, gradesLoading = false) }
     }
 
+    private var autoApprovedId: String? = null
+
+    /** EDS bağlanırken onay isteği birkaç saniye içinde gelir; daha sık bak. */
+    val approvalPollMs get() = if (_edsConn.value != null) 1_500L else 5_000L
+
     fun refreshApproval() = viewModelScope.launch {
         val a = runCatching { repo.pendingApproval() }.getOrNull()
+        if (a != null && eds.shouldAutoApprove(a) && autoApprovedId != a.id.toString()) {
+            autoApprovedId = a.id.toString()
+            if (runCatching { repo.confirmApproval(a.id, true) }.isSuccess) {
+                ApprovalNotifier.cancel(getApplication())
+                _data.update { it.copy(approval = null) }
+                return@launch
+            }
+        }
         _data.update { if (it.approvalBusy) it else it.copy(approval = a) }
     }
 
     fun respondApproval(approve: Boolean) {
         val a = _data.value.approval ?: return
+        if (approve) eds.learn(a)
         _data.update { it.copy(approvalBusy = true) }
         viewModelScope.launch {
             val r = runCatching { withAuth { repo.confirmApproval(a.id, approve) } }
@@ -339,10 +354,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val d = eds.load()
+                com.kampus.pau.notify.EdsWorker.remind(getApplication(), d)
                 setEds { it.copy(data = d, status = EdsStatus.Idle, error = null) }
             } catch (_: EdsExpired) {
                 if (reconnect && pusulaCredentials() != null) {
                     setEds { it.copy(status = EdsStatus.Connecting) }
+                    eds.connectingSince = System.currentTimeMillis()
                     _edsConn.value = EdsConn.Silent
                 } else setEds { it.copy(status = EdsStatus.Expired) }
             } catch (e: Exception) {
@@ -353,11 +370,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connectEds(visible: Boolean = true) {
         setEds { it.copy(status = EdsStatus.Connecting, error = null) }
+        eds.connectingSince = System.currentTimeMillis()
         _edsConn.value = if (visible || pusulaCredentials() == null) EdsConn.Visible else EdsConn.Silent
     }
 
     fun onEdsConnected(site: Int) {
         _edsConn.value = null
+        eds.connectingSince = 0
+        com.kampus.pau.notify.EdsWorker.schedule(getApplication())
         if (!eds.onConnected(site)) {
             setEds { it.copy(status = EdsStatus.Error, error = "EDS oturum çerezi alınamadı.") }
             return
@@ -369,6 +389,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onEdsSilentTimeout() {
         if (_edsConn.value == EdsConn.Silent) {
             _edsConn.value = null
+            eds.connectingSince = 0
             setEds { it.copy(status = EdsStatus.NeedsUser) }
         }
     }
@@ -381,11 +402,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeEdsConnect() {
         _edsConn.value = null
+        eds.connectingSince = 0
         setEds { it.copy(status = if (eds.connected) EdsStatus.Expired else EdsStatus.NotConnected) }
     }
 
     fun disconnectEds() {
         eds.disconnect()
+        com.kampus.pau.notify.EdsWorker.cancel(getApplication())
         _data.update { it.copy(eds = EdsUi(), toast = "EDS bağlantısı kaldırıldı") }
     }
 
@@ -455,6 +478,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         repo.logout()
         if (forgetFingerprint) vault.clear()
         eds.disconnect()
+        com.kampus.pau.notify.EdsWorker.cancel(getApplication())
         password = null
         _data.value = HomeData()
         _tab.value = Tab.Today

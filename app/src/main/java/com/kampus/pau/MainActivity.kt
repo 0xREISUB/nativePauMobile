@@ -60,6 +60,8 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(i: Intent?) {
         if (i?.getStringExtra(ApprovalNotifier.EXTRA_OPEN) == ApprovalNotifier.OPEN_APPROVAL) {
             vm.onNotificationOpened()
+        } else if (i?.getStringExtra(ApprovalNotifier.EXTRA_OPEN) == com.kampus.pau.notify.EdsWorker.OPEN_EDS) {
+            vm.openTabEds()
         }
     }
 }

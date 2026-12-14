@@ -30,6 +30,7 @@ class ApprovalActionReceiver : BroadcastReceiver() {
                         ApprovalNotifier.showResult(ctx, "Bekleyen onay kalmamış", "Süresi dolmuş ya da zaten yanıtlanmış.")
                     } else {
                         repo.confirmApproval(current.id, approve)
+                        if (approve) com.kampus.pau.data.EdsClient.get(ctx).learn(current)
                         ApprovalNotifier.showResult(ctx, if (approve) "Giriş onaylandı ✓" else "Giriş reddedildi")
                     }
                 }

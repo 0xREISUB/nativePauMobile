@@ -53,7 +53,7 @@ fun MainScreen(vm: AppViewModel) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             vm.refreshApproval()
             while (true) {
-                delay(5_000)
+                delay(vm.approvalPollMs)
                 vm.refreshApproval()
             }
         }

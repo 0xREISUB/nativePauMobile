@@ -7,5 +7,7 @@ class KampusApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ApprovalNotifier.createChannels(this)
+        com.kampus.pau.notify.EdsWorker.createChannel(this)
+        if (com.kampus.pau.data.EdsClient.get(this).connected) com.kampus.pau.notify.EdsWorker.schedule(this)
     }
 }

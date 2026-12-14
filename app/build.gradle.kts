@@ -21,7 +21,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Kişisel kullanım: debug anahtarıyla imzala, doğrudan kurulabilsin.
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -52,4 +52,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("org.jsoup:jsoup:1.21.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 }

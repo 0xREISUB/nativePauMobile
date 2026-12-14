@@ -95,6 +95,8 @@ data class Approval(
     val type: String,
     val requestMillis: Long?,
     val expireMillis: Long?,
+    /** Sunucunun girişi yapan cihaz/tarayıcı için hesapladığı özet. */
+    val deviceHash: String = "",
 ) {
     val remainingSec: Long get() = expireMillis?.let { ((it - System.currentTimeMillis()) / 1000).coerceAtLeast(0) } ?: 0
     val totalSec: Long
@@ -107,6 +109,7 @@ data class Approval(
             type = o.optString("approvalType"),
             requestMillis = parseMsDate(o.optString("requestDate")),
             expireMillis = parseMsDate(o.optString("expireDate")),
+            deviceHash = o.optString("deviceHash").takeUnless { it == "null" }.orEmpty(),
         )
     }
 }

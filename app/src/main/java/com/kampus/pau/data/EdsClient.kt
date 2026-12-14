@@ -110,6 +110,45 @@ class EdsClient private constructor(ctx: Context) {
         get() = prefs.getLong("userId", 0)
         set(v) = prefs.edit().putLong("userId", v).apply()
 
+    // ---------------------------------------------------------------- Kendi girişimizin onayı
+
+    /** Kampüs'ün Pusula girişi başlattığı an (0: bağlanma yok). Süreç içinde tutulur. */
+    @Volatile var connectingSince: Long = 0
+
+    /** Kendi EDS girişlerimizin Mobil Onayını otomatik ver (öğrenilmiş cihaz özetiyle sınırlı). */
+    var autoApprove: Boolean
+        get() = prefs.getBoolean("autoApprove", true)
+        set(v) = prefs.edit().putBoolean("autoApprove", v).apply()
+
+    /** Kullanıcının elle onayladığı Kampüs girişinin cihaz özeti. */
+    var approvalHash: String?
+        get() = prefs.getString("approvalHash", null)
+        private set(v) = prefs.edit().putString("approvalHash", v).apply()
+
+    /** Onay isteği, şu an Kampüs'ün yaptığı Pusula girişine mi ait? */
+    fun isOurLogin(a: Approval): Boolean {
+        val since = connectingSince
+        if (since == 0L || System.currentTimeMillis() - since > 120_000) return false
+        if (!a.desc.contains("Pusula", ignoreCase = true)) return false
+        return (a.requestMillis ?: 0L) >= since - 5_000
+    }
+
+    fun shouldAutoApprove(a: Approval): Boolean =
+        autoApprove && isOurLogin(a) && a.deviceHash.isNotBlank() && a.deviceHash == approvalHash
+
+    /** Kullanıcı kendi girişimizi elle onayladığında cihaz özetini öğren. */
+    fun learn(a: Approval) {
+        if (isOurLogin(a) && a.deviceHash.isNotBlank()) approvalHash = a.deviceHash
+    }
+
+    /** Onay sorulmadan arka planda yeniden bağlanılabilir mi? */
+    val canReconnectQuietly get() = autoApprove && approvalHash != null
+
+    /** Oturumu canlı tutar (Moodle hareketsizlikte 2 saatte düşürüyor). */
+    suspend fun touch() { call("core_session_touch") }
+
+    val cacheAgeMs get() = System.currentTimeMillis() - (cached()?.fetchedAt ?: 0L)
+
     /** Bağlanma ekranı EDS'ye ulaştığında: WebView çerezlerini sakla. */
     fun onConnected(newSite: Int): Boolean {
         site = newSite
