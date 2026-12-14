@@ -7,7 +7,9 @@ import com.kampus.pau.data.Announcement
 import com.kampus.pau.data.ApiException
 import com.kampus.pau.data.Approval
 import com.kampus.pau.data.Course
+import com.kampus.pau.data.ExamSlot
 import com.kampus.pau.data.Food
+import com.kampus.pau.data.Grades
 import com.kampus.pau.data.LoginResult
 import com.kampus.pau.data.PauRepository
 import com.kampus.pau.data.PauUser
@@ -33,7 +35,7 @@ sealed interface Gate {
     data object Ready : Gate
 }
 
-enum class Tab { Today, Schedule, Food, News, More }
+enum class Tab { Today, Schedule, Grades, Food, News, More }
 
 data class HomeData(
     val profile: Profile? = null,
@@ -42,6 +44,10 @@ data class HomeData(
     val coursesLoading: Boolean = false,
     val food: List<Food> = emptyList(),
     val news: List<Announcement> = emptyList(),
+    val grades: Grades? = null,
+    val exams: List<ExamSlot> = emptyList(),
+    val examsError: String? = null,
+    val gradesLoading: Boolean = false,
     val approval: Approval? = null,
     val approvalBusy: Boolean = false,
     val toast: String? = null,
@@ -92,14 +98,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Kilit / giriş ----------
 
+    private var unlocking = false
+
     fun onUnlocked(pass: String?) {
+        if (unlocking || _gate.value is Gate.Ready) return
         if (pass == null) {
             _gate.value = Gate.Login(vault.username.orEmpty(), "Kayıtlı şifre çözülemedi, tekrar gir.")
             return
         }
         password = pass
         val user = vault.username ?: repo.username.orEmpty()
+        unlocking = true
         viewModelScope.launch {
+          try {
             _gate.value = Gate.Locked(status = "Oturum kontrol ediliyor…")
             if (repo.authKey != null && repo.isAuthValid()) {
                 proceed(repo.users); return@launch
@@ -111,6 +122,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is LoginResult.Error -> _gate.value = Gate.Locked(error = r.message)
                 is LoginResult.SmsSent -> Unit
             }
+          } finally {
+            unlocking = false
+          }
         }
     }
 
@@ -219,7 +233,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val f = async { runCatching { repo.foodMenu() } }
         val n = async { runCatching { repo.announcements() } }
         val a = async { runCatching { withAuth { repo.pendingApproval() } } }
+        val g = async { runCatching { repo.grades() } }
+        val x = async { runCatching { repo.examProgram() } }
         val cr = c.await()
+        val xr = x.await()
         _data.update {
             it.copy(
                 courses = cr.getOrNull() ?: it.courses,
@@ -228,9 +245,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 food = f.await().getOrNull() ?: it.food,
                 news = n.await().getOrNull() ?: it.news,
                 approval = a.await().getOrNull(),
+                grades = g.await().getOrNull() ?: it.grades,
+                exams = xr.getOrNull() ?: it.exams,
+                examsError = xr.exceptionOrNull()?.message,
                 refreshing = false,
             )
         }
+    }
+
+    fun refreshGrades() = viewModelScope.launch {
+        _data.update { it.copy(gradesLoading = true) }
+        val g = runCatching { withAuth { repo.grades() } }.getOrNull()
+        _data.update { it.copy(grades = g ?: it.grades, gradesLoading = false) }
     }
 
     fun refreshApproval() = viewModelScope.launch {
@@ -257,6 +283,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeToast() = _data.update { it.copy(toast = null) }
 
     fun openTab(t: Tab) { _tab.value = t }
+
+    /** Program sekmesindeki bölüm: 0 haftalık, 1 sınavlar */
+    private val _scheduleSeg = MutableStateFlow(0)
+    val scheduleSeg: StateFlow<Int> = _scheduleSeg.asStateFlow()
+    fun setScheduleSeg(i: Int) { _scheduleSeg.value = i }
+    fun openExams() { _scheduleSeg.value = 1; _tab.value = Tab.Schedule }
     fun openWeb(path: String = "/app") { _webUrl.value = "https://mobil.pau.edu.tr$path" }
     fun closeWeb() { _webUrl.value = null }
 

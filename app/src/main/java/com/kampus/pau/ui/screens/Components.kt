@@ -61,6 +61,11 @@ object KIcons {
         "today",
         "M19,3h-1V1h-2v2H8V1H6v2H5C3.89,3 3.01,3.9 3.01,5L3,19c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM19,19H5V8h14V19zM7,10h5v5H7V10z",
     )
+    /** Haftalık takvim (Program sekmesi) */
+    val Today2 = icon(
+        "calendar_view_week",
+        "M13,7h-2C10.45,7 10,7.45 10,8v8c0,0.55 0.45,1 1,1h2c0.55,0 1,-0.45 1,-1V8C14,7.45 13.55,7 13,7zM6,7H4C3.45,7 3,7.45 3,8v8c0,0.55 0.45,1 1,1h2c0.55,0 1,-0.45 1,-1V8C7,7.45 6.55,7 6,7zM20,7h-2c-0.55,0 -1,0.45 -1,1v8c0,0.55 0.45,1 1,1h2c0.55,0 1,-0.45 1,-1V8C21,7.45 20.55,7 20,7z",
+    )
     val Campaign = icon(
         "campaign",
         "M18,11v2h4v-2H18zM16,17.61c0.96,0.71 2.21,1.65 3.2,2.39c0.4,-0.53 0.8,-1.07 1.2,-1.6c-0.99,-0.74 -2.24,-1.68 -3.2,-2.4C16.8,16.54 16.4,17.08 16,17.61zM20.4,5.6C20,5.07 19.6,4.53 19.2,4c-0.99,0.74 -2.24,1.68 -3.2,2.4c0.4,0.53 0.8,1.07 1.2,1.6C18.16,7.28 19.41,6.35 20.4,5.6zM4,9c-1.1,0 -2,0.9 -2,2v2c0,1.1 0.9,2 2,2h1v4h2v-4h1l5,3V6L8,9H4zM15.5,12c0,-1.33 -0.58,-2.53 -1.5,-3.35v6.69C14.92,14.53 15.5,13.33 15.5,12z",
@@ -119,7 +124,22 @@ fun rememberResumeTick(): Int {
     return tick
 }
 
-fun capitalizeTr(s: String) = s.lowercase(TR).split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(TR) } }
+/** "CENG 309 İŞARET İŞLEME" -> "CENG 309 İşaret İşleme": ders kodu ve Roma rakamları büyük kalır. */
+fun capitalizeTr(s: String): String {
+    val words = s.trim().split(Regex("\\s+"))
+    return words.mapIndexed { i, w ->
+        val next = words.getOrNull(i + 1)
+        val isCode = w.length in 2..5 && w.all { it.isLetter() } && next != null && next.firstOrNull()?.isDigit() == true
+        val isRoman = w.isNotEmpty() && w.all { it in "IVX" } && w.length <= 4 && i > 0
+        when {
+            isCode || isRoman || w.any { it.isDigit() } -> w
+            else -> w.lowercase(TR).replaceFirstChar { it.titlecase(TR) }
+        }
+    }.joinToString(" ")
+}
+
+val TR_SHORT_DAYS = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+fun shortDay(trName: String) = TR_SHORT_DAYS.getOrElse(TR_DAYS.indexOf(trName)) { trName.take(3) }
 
 fun minutesText(min: Long): String = when {
     min < 1 -> "az kaldı"

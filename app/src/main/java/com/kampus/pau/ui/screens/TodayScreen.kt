@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -105,6 +106,21 @@ fun TodayScreen(vm: AppViewModel, data: HomeData) {
                     onNotif = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     onListener = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                 )
+            }
+
+            val fresh = data.grades?.exams.orEmpty().filter { it.isNew(3) }
+            if (fresh.isNotEmpty()) item { NewGradesCard(fresh) { vm.openTab(com.kampus.pau.ui.Tab.Grades) } }
+
+            val nextExam = data.exams.firstOrNull { x ->
+                x.start?.let { it.isAfter(java.time.LocalDateTime.now()) && it.isBefore(java.time.LocalDateTime.now().plusDays(14)) } == true
+            }
+            if (nextExam != null) item {
+                Column(Modifier.padding(top = 14.dp)) {
+                    Text("Yaklaşan sınav", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp))
+                    Surface(onClick = vm::openExams, color = Color.Transparent, shape = MaterialTheme.shapes.medium) {
+                        ExamSlotRow(nextExam, past = false)
+                    }
+                }
             }
 
             item { NowCard(todays, nowMin.toInt(), data.coursesLoading, data.coursesError, data.courses.isEmpty()) }
@@ -363,5 +379,36 @@ fun FoodLine(f: Food) {
         Spacer(Modifier.width(12.dp))
         Text(f.name, modifier = Modifier.weight(1f))
         f.kcal?.let { Text("$it kcal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+    }
+}
+
+@Composable
+private fun NewGradesCard(fresh: List<com.kampus.pau.data.ExamGrade>, onOpen: () -> Unit) {
+    Surface(
+        onClick = onOpen,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+    ) {
+        Column(Modifier.padding(vertical = 10.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(KIcons.School, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (fresh.size == 1) "Yeni not açıklandı" else "${fresh.size} yeni not açıklandı",
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                )
+                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            fresh.take(3).forEach { e ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(capitalizeTr(e.course), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(capitalizeTr(e.exam), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    GradePill(fmtGrade(e.grade, e.gradeText), gradeColor(e.grade))
+                }
+            }
+        }
     }
 }

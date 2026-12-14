@@ -1,10 +1,6 @@
 package com.kampus.pau.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,9 +32,9 @@ private data class NavItem(val tab: Tab, val label: String, val icon: ImageVecto
 
 private val NAV = listOf(
     NavItem(Tab.Today, "Bugün", KIcons.Today),
-    NavItem(Tab.Schedule, "Program", KIcons.School),
+    NavItem(Tab.Schedule, "Program", KIcons.Today2),
+    NavItem(Tab.Grades, "Notlar", KIcons.School),
     NavItem(Tab.Food, "Yemek", KIcons.Restaurant),
-    NavItem(Tab.News, "Duyurular", KIcons.Campaign),
     NavItem(Tab.More, "Daha", Icons.Filled.Person),
 )
 
@@ -79,7 +75,7 @@ fun MainScreen(vm: AppViewModel) {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 NAV.forEach { item ->
                     NavigationBarItem(
-                        selected = tab == item.tab,
+                        selected = tab == item.tab || (tab == Tab.News && item.tab == Tab.Today),
                         onClick = { vm.openTab(item.tab) },
                         icon = { Icon(item.icon, contentDescription = item.label) },
                         label = { Text(item.label) },
@@ -89,14 +85,14 @@ fun MainScreen(vm: AppViewModel) {
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
-            AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
-                when (t) {
+            // Anlık geçiş: çapraz solma iki ekranı üst üste bindiriyordu.
+            when (tab) {
                     Tab.Today -> TodayScreen(vm, data)
                     Tab.Schedule -> ScheduleScreen(vm, data)
+                    Tab.Grades -> GradesScreen(vm, data)
                     Tab.Food -> FoodScreen(vm, data)
                     Tab.News -> NewsScreen(vm, data)
                     Tab.More -> MoreScreen(vm, data)
-                }
             }
         }
     }

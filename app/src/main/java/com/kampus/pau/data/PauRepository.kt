@@ -5,6 +5,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import kotlinx.coroutines.async
 
 sealed interface LoginResult {
     data class Success(val users: List<PauUser>) : LoginResult
@@ -127,6 +128,40 @@ class PauRepository private constructor(ctx: Context) {
     suspend fun announcements(size: Int = 30): List<Announcement> {
         val r = PauApi.call("Mapi/GetAnnoncements", mapOf("pageNo" to 1, "pageSize" to size, "lang" to "tr"))
         return r.optJSONArray("result").objects().map(Announcement::from)
+    }
+
+    suspend fun examProgram(): List<ExamSlot> {
+        val u = selectedUser ?: return emptyList()
+        val r = authed("Mapi/GetStudentExamProgram", mapOf("userId" to u.id))
+        if (!r.ok) throw ApiException(r.message.ifBlank { "Sınav programı alınamadı" }, r.errorCode)
+        return r.optJSONArray("result").objects().map(ExamSlot::from)
+            .filter { it.course.isNotBlank() || it.exam.isNotBlank() }
+            .sortedBy { it.start ?: java.time.LocalDateTime.MAX }
+    }
+
+    /** Üç not ucunu paralel çağırır; biri patlarsa diğerleri yine gösterilir. */
+    suspend fun grades(): Grades = kotlinx.coroutines.coroutineScope {
+        val u = selectedUser ?: return@coroutineScope Grades()
+        val p = mapOf("userId" to u.id)
+        val ex = async { runCatching { authed("Mapi/GetStudentExamGrades", p) } }
+        val cs = async { runCatching { authed("Mapi/GetStudentCourseDetails", p) } }
+        val sm = async { runCatching { authed("Mapi/GetSemesterGrade", p) } }
+        val errors = mutableListOf<String>()
+
+        fun JSONObject?.okOrNote(what: String): JSONObject? {
+            if (this == null) { errors += "$what alınamadı"; return null }
+            if (!optBoolean("isSuccess") && !ok) { errors += message.ifBlank { "$what alınamadı" }; return null }
+            return this
+        }
+
+        val exams = ex.await().getOrNull().okOrNote("Sınav notları")
+            ?.optJSONArray("result").objects().map(ExamGrade::from)
+            .sortedByDescending { it.announced ?: it.examDate }
+        val courses = cs.await().getOrNull().okOrNote("Ders notları")
+            ?.optJSONArray("result").objects().map(CourseGrade::from)
+        val summary = sm.await().getOrNull().okOrNote("Ortalama")
+            ?.optJSONObject("result")?.let(GradeSummary::from)
+        Grades(exams.orEmpty(), courses.orEmpty(), summary, errors)
     }
 
     suspend fun pendingApproval(): Approval? {

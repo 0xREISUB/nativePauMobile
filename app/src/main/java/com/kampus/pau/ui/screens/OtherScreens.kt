@@ -3,6 +3,13 @@ package com.kampus.pau.ui.screens
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,27 +85,102 @@ fun ScheduleScreen(vm: AppViewModel, data: HomeData) {
     val today = todayTrName()
     val days = (TR_DAYS.take(5) + data.courses.map { it.day }.filter { it in TR_DAYS }).distinct().sortedBy { TR_DAYS.indexOf(it) }
     var day by rememberSaveable { mutableStateOf(if (today in days) today else days.first()) }
+    val seg by vm.scheduleSeg.collectAsStateWithLifecycle()
     val list = data.courses.filter { it.day.equals(day, true) }
     val now = LocalTime.now().let { it.hour * 60 + it.minute }
+    val nowDt = LocalDateTime.now()
+    val upcoming = data.exams.filter { (it.end ?: it.start)?.isAfter(nowDt) != false }
+    val dated = upcoming.count { it.start != null }
+    val past = data.exams.filter { (it.end ?: it.start)?.isAfter(nowDt) == false }.reversed()
 
     PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = { vm.refreshAll() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-            item { ScreenTitle("Ders programı", "${data.courses.size} ders saati / hafta") }
+            item { ScreenTitle("Program", if (seg == 0) "${data.courses.size} ders saati / hafta" else if (dated > 0) "$dated yaklaşan sınav" else "Yaklaşan sınavların tarihi henüz ilan edilmedi") }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    days.forEach { d ->
-                        val count = data.courses.count { it.day.equals(d, true) }
-                        FilterChip(
-                            selected = d == day, onClick = { day = d },
-                            label = { Text(if (count > 0) "${d.take(3)} · $count" else d.take(3)) },
-                        )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    listOf("Haftalık", "Sınavlar").forEachIndexed { i, label ->
+                        SegmentedButton(selected = seg == i, onClick = { vm.setScheduleSeg(i) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
+                            Text(if (i == 1 && upcoming.isNotEmpty()) "$label · ${upcoming.size}" else label)
+                        }
                     }
                 }
             }
-            when {
-                data.coursesError != null && data.courses.isEmpty() -> item { EmptyNote("Program alınamadı: ${data.coursesError}") }
-                list.isEmpty() -> item { EmptyNote(if (data.coursesLoading) "Yükleniyor…" else "$day günü ders yok.") }
-                else -> items(list, key = { it.code + it.start }) { c -> TimelineRow(c, now, isToday = day == today) }
+            if (seg == 0) {
+                item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        days.forEach { d ->
+                            val count = data.courses.count { it.day.equals(d, true) }
+                            FilterChip(
+                                selected = d == day, onClick = { day = d },
+                                label = { Text(if (count > 0) "${shortDay(d)} · $count" else shortDay(d)) },
+                            )
+                        }
+                    }
+                }
+                when {
+                    data.coursesError != null && data.courses.isEmpty() -> item { EmptyNote("Program alınamadı: ${data.coursesError}") }
+                    list.isEmpty() -> item { EmptyNote(if (data.coursesLoading) "Yükleniyor…" else "$day günü ders yok.") }
+                    else -> items(list, key = { it.code + it.start }) { c -> TimelineRow(c, now, isToday = day == today) }
+                }
+            } else {
+                when {
+                    data.examsError != null && data.exams.isEmpty() -> item { EmptyNote("Sınav programı alınamadı: ${data.examsError}") }
+                    data.exams.isEmpty() -> item { EmptyNote("İlan edilmiş sınav yok.") }
+                    else -> {
+                        if (upcoming.isEmpty()) item { EmptyNote("Yaklaşan sınav yok.") }
+                        items(upcoming, key = { "u-" + it.course + it.exam + it.start }) { ExamSlotRow(it, past = false) }
+                        if (past.isNotEmpty()) {
+                            item { SectionTitle("Geçmiş sınavlar") }
+                            items(past, key = { "p-" + it.course + it.exam + it.start }) { ExamSlotRow(it, past = true) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExamSlotRow(e: com.kampus.pau.data.ExamSlot, past: Boolean) {
+    val start = e.start
+    val days = start?.let { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), it.toLocalDate()) }
+    val accent = when {
+        past -> MaterialTheme.colorScheme.onSurfaceVariant
+        days != null && days <= 2 -> MaterialTheme.colorScheme.error
+        days != null && days <= 7 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).alpha(if (past) 0.55f else 1f),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.width(56.dp).clip(MaterialTheme.shapes.small).background(accent.copy(alpha = 0.12f)).padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(start?.dayOfMonth?.toString() ?: "—", color = accent, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text(start?.format(DateTimeFormatter.ofPattern("MMM", TR))?.uppercase(TR) ?: "", color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(start?.let { TR_SHORT_DAYS[it.dayOfWeek.value - 1] } ?: "", color = accent, fontSize = 11.sp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(capitalizeTr(e.course.ifBlank { e.exam }), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (e.exam.isNotBlank() && e.course.isNotBlank()) Text(capitalizeTr(e.exam), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                val time = start?.let { s ->
+                    val hm = DateTimeFormatter.ofPattern("HH:mm")
+                    if (s.hour == 0 && s.minute == 0) null else s.format(hm) + (e.end?.let { " – " + it.format(hm) } ?: "")
+                }
+                val line = if (start == null) "Tarih henüz ilan edilmedi"
+                else listOfNotNull(time, e.location.ifBlank { null }).joinToString(" · ")
+                if (line.isNotEmpty()) Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (!past && days != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when (days) { 0L -> "Bugün"; 1L -> "Yarın"; else -> "$days gün" },
+                    color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                )
             }
         }
     }
@@ -128,7 +210,7 @@ fun FoodScreen(vm: AppViewModel, data: HomeData) {
                     dates.forEach { d ->
                         FilterChip(
                             selected = d == sel, onClick = { sel = d },
-                            label = { Text(if (d == today) "Bugün" else "${TR_DAYS[d.dayOfWeek.value - 1].take(3)} ${d.format(fmt)}") },
+                            label = { Text(if (d == today) "Bugün" else "${TR_SHORT_DAYS[d.dayOfWeek.value - 1]} ${d.format(fmt)}") },
                         )
                     }
                 }
@@ -219,6 +301,8 @@ fun MoreScreen(vm: AppViewModel, data: HomeData) {
         item {
             Group {
                 SettingRow(KIcons.School, "Web sürümünü aç", "Notlar, sınavlar ve diğer her şey") { vm.openWeb("/app") }
+                HorizontalDivider()
+                SettingRow(KIcons.Campaign, "Duyurular", null) { vm.openTab(com.kampus.pau.ui.Tab.News) }
                 HorizontalDivider()
                 SettingRow(Icons.Filled.Refresh, "Verileri yenile", null) { vm.refreshAll() }
                 if (vm.repo.users.size > 1) {

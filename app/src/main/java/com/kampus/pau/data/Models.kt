@@ -141,3 +141,107 @@ fun String.turkishTitle(): String =
     }
 
 val TR_DAYS = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+
+// ---------------- Notlar ----------------
+
+data class ExamGrade(
+    val course: String,
+    val exam: String,
+    val grade: Double?,
+    val gradeText: String,
+    val announced: LocalDateTime?,
+    val examDate: LocalDateTime?,
+) {
+    companion object {
+        fun from(o: JSONObject) = ExamGrade(
+            course = o.optString("courseName").trim(),
+            exam = o.optString("examName").trim(),
+            grade = o.optString("grade100").toGrade(),
+            gradeText = o.optString("grade100").let { if (it == "null") "" else it.trim() },
+            announced = parseAnyDate(o.optString("announceDate")),
+            examDate = parseAnyDate(o.optString("examDate").ifBlank { o.optString("examStartDate") }),
+        )
+    }
+}
+
+data class CourseGrade(
+    val code: String,
+    val name: String,
+    val term: String,
+    val akts: String,
+    val instructor: String,
+    val letter: String,
+    val grade: Double?,
+) {
+    companion object {
+        fun from(o: JSONObject) = CourseGrade(
+            code = o.optString("courseCode").trim(),
+            name = o.optString("courseName").trim(),
+            term = o.optString("term").trim().ifBlank { "Dönem bilgisi yok" },
+            akts = o.optString("akts").let { if (it == "null") "" else it },
+            instructor = o.optString("instructerNameSurname").trim(),
+            letter = o.optString("gradeStr").let { if (it == "null") "" else it.trim() },
+            // Sunucu notu girilmemiş dersler için 0 döndürüyor.
+            grade = o.optString("grade100").toGrade()?.takeUnless { it == 0.0 && o.optString("gradeStr").let { l -> l.isBlank() || l == "null" } },
+        )
+    }
+}
+
+data class SemesterAvg(val no: String, val grade: Double?, val akts: String)
+
+data class GradeSummary(val gano: String, val earnedAkts: String, val semesters: List<SemesterAvg>) {
+    companion object {
+        fun from(o: JSONObject) = GradeSummary(
+            gano = o.optString("academicGrade").let { if (it == "null") "" else it },
+            earnedAkts = o.optString("earnedAKTS").let { if (it == "null") "" else it },
+            semesters = o.optJSONArray("semesterGrade").objects().map {
+                SemesterAvg(
+                    no = it.optString("semesterNo"),
+                    grade = it.optString("grade").toGrade()?.takeIf { g -> g != 0.0 },
+                    akts = it.optString("akts").takeIf { a -> a != "0" && a != "null" }.orEmpty(),
+                )
+            }.filter { it.grade != null || it.akts.isNotBlank() },
+        )
+    }
+}
+
+data class Grades(
+    val exams: List<ExamGrade> = emptyList(),
+    val courses: List<CourseGrade> = emptyList(),
+    val summary: GradeSummary? = null,
+    val errors: List<String> = emptyList(),
+)
+
+private fun String?.toGrade(): Double? = this?.trim()?.replace(',', '.')?.toDoubleOrNull()
+
+fun parseAnyDate(s: String?): LocalDateTime? {
+    if (s.isNullOrBlank() || s == "null") return null
+    parseMsDate(s)?.let {
+        return LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault())
+    }
+    runCatching { return LocalDateTime.parse(s.take(19).replace(' ', 'T')) }
+    runCatching { return LocalDate.parse(s.take(10)).atStartOfDay() }
+    runCatching { return LocalDateTime.parse(s.take(16), DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")) }
+    runCatching { return LocalDate.parse(s.take(10), DateTimeFormatter.ofPattern("dd.MM.yyyy")).atStartOfDay() }
+    return null
+}
+
+// ---------------- Sınav programı ----------------
+
+data class ExamSlot(
+    val course: String,
+    val exam: String,
+    val start: LocalDateTime?,
+    val end: LocalDateTime?,
+    val location: String,
+) {
+    companion object {
+        fun from(o: JSONObject) = ExamSlot(
+            course = o.optString("courseName").trim(),
+            exam = o.optString("examName").trim(),
+            start = parseAnyDate(o.optString("examStartDate")),
+            end = parseAnyDate(o.optString("examEndDate")),
+            location = o.optString("examLocation").let { if (it == "null") "" else it.trim() },
+        )
+    }
+}
